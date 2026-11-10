@@ -12,6 +12,8 @@ from cryptocore.modes import ctr
 from cryptocore.csprng import generate_random_bytes
 from cryptocore.hash.file_hash import hash_file, hash_stream
 
+from cryptocore.mac.file_mac import hmac_file, hmac_stream
+
 IV_SIZE = 16
 
 def build_parser() -> argparse.ArgumentParser:
@@ -210,20 +212,103 @@ def handle_dgst(args: list[str]) -> None:
         help="Write digest result to a file"
     )
 
-    parsed = parser.parse_args(args)
+    parser.add_argument(
+        "--hmac",
+        action="store_true",
+        help="Compute HMAC instead of regular hash"
+    )
 
-    if parsed.input_file == "-":
-        digest = hash_stream(
-            sys.stdin.buffer,
-            parsed.algorithm
-        )
+    parser.add_argument(
+        "--key",
+        help="HMAC key as a hexadecimal string"
+    )
+
+    parser.add_argument(
+        "--verify",
+        help="Verify HMAC using value from file"
+    )
+
+    parsed = parser.parse_args(args)
+    if parsed.hmac and parsed.key is None:
+        parser.error("--key is required when --hmac is used")
+
+    key = None
+
+    if parsed.hmac:
+        try:
+            key = bytes.fromhex(parsed.key)
+        except ValueError as error:
+            raise ValueError(
+                "HMAC key must be a valid hexadecimal string"
+            ) from error
+
+    if parsed.hmac:
+        if parsed.algorithm != "sha256":
+            raise ValueError(
+                "HMAC currently supports only sha256"
+            )
+
+        if parsed.input_file == "-":
+            digest = hmac_stream(
+                sys.stdin.buffer,
+                key
+            )
+        else:
+            digest = hmac_file(
+                parsed.input_file,
+                key
+            )
     else:
-        digest = hash_file(
-            parsed.input_file,
-            parsed.algorithm
-        )
+        if parsed.input_file == "-":
+            digest = hash_stream(
+                sys.stdin.buffer,
+                parsed.algorithm
+            )
+        else:
+            digest = hash_file(
+                parsed.input_file,
+                parsed.algorithm
+            )
 
     result = f"{digest}  {parsed.input_file}"
+
+    if parsed.verify:
+        if not parsed.hmac:
+            raise ValueError(
+                "--verify can only be used with --hmac"
+            )
+
+        try:
+            with open(
+                    parsed.verify,
+                    "r",
+                    encoding="utf-8"
+            ) as file:
+                expected_content = file.read().strip()
+
+        except OSError as error:
+            raise OSError(
+                f"Could not read HMAC file: {parsed.verify}"
+            ) from error
+
+        if not expected_content:
+            raise ValueError(
+                "HMAC verification file is empty"
+            )
+
+        expected_hmac = expected_content.split()[0].lower()
+
+        if digest.lower() == expected_hmac:
+            print(
+                "[OK] HMAC verification successful"
+            )
+            return
+
+        print(
+            "[ERROR] HMAC verification failed",
+            file=sys.stderr
+        )
+        sys.exit(1)
 
     if parsed.output_file:
         try:
