@@ -10,17 +10,32 @@ class HMACSHA256:
         if not isinstance(key, (bytes, bytearray)):
             raise TypeError("HMAC key must be bytes")
 
-        self._key = self._process_key(bytes(key))
+        self._original_key = bytes(key)
+        self._key = self._process_key(self._original_key)
 
-    def _process_key(self, key: bytes) -> bytes:
-        if len(key) > self.BLOCK_SIZE:
+        self._inner_key = self._xor_with_byte(
+            self._key,
+            self.IPAD
+        )
+
+        self._outer_key = self._xor_with_byte(
+            self._key,
+            self.OPAD
+        )
+
+        self._inner = SHA256()
+        self._inner.update(self._inner_key)
+
+    @classmethod
+    def _process_key(cls, key: bytes) -> bytes:
+        if len(key) > cls.BLOCK_SIZE:
             hasher = SHA256()
             hasher.update(key)
             key = hasher.digest()
 
-        if len(key) < self.BLOCK_SIZE:
+        if len(key) < cls.BLOCK_SIZE:
             key = key + b"\x00" * (
-                self.BLOCK_SIZE - len(key)
+                cls.BLOCK_SIZE - len(key)
             )
 
         return key
@@ -35,32 +50,47 @@ class HMACSHA256:
             for byte in data
         )
 
+    def update(self, data: bytes) -> None:
+        if not isinstance(data, (bytes, bytearray)):
+            raise TypeError(
+                "HMAC update data must be bytes"
+            )
+
+        self._inner.update(bytes(data))
+
+    def digest(self) -> bytes:
+        inner_digest = self._inner.digest()
+
+        outer = SHA256()
+        outer.update(self._outer_key)
+        outer.update(inner_digest)
+
+        return outer.digest()
+
+    def hexdigest(self) -> str:
+        return self.digest().hex()
+
     def compute(self, message: bytes) -> str:
-        if not isinstance(
-            message,
-            (bytes, bytearray)
-        ):
+        if not isinstance(message, (bytes, bytearray)):
             raise TypeError(
                 "HMAC message must be bytes"
             )
 
-        inner_key = self._xor_with_byte(
-            self._key,
-            self.IPAD
+        hmac = HMACSHA256(
+            self._original_key
         )
 
-        outer_key = self._xor_with_byte(
-            self._key,
-            self.OPAD
-        )
+        hmac.update(bytes(message))
 
-        inner = SHA256()
-        inner.update(inner_key)
-        inner.update(bytes(message))
-        inner_digest = inner.digest()
+        return hmac.hexdigest()
 
-        outer = SHA256()
-        outer.update(outer_key)
-        outer.update(inner_digest)
+    @classmethod
+    def hash(
+        cls,
+        key: bytes,
+        message: bytes
+    ) -> str:
+        hmac = cls(key)
+        hmac.update(message)
 
-        return outer.hexdigest()
+        return hmac.hexdigest()
