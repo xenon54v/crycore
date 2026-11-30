@@ -402,3 +402,42 @@ RUN_LARGE_HMAC_TEST=1 python -m pytest -v tests/test_hmac.py -k process_memory
 доступно около 2 МиБ дополнительного виртуального адресного пространства.
 Тег сверяется с эталоном, вычисленным независимо при записи файла.
 Ограничение включается только внутри дочернего процесса.
+
+
+## Sprint 6 — AEAD
+
+```bash
+python -m pytest -v tests/test_gcm.py tests/test_aead.py tests/test_aead_cli.py
+```
+
+- `test_gcm.py` сверяет GCM-AES128 с примерами 1–5 из
+  [набора NIST](https://csrc.nist.gov/csrc/media/projects/cryptographic-standards-and-guidelines/documents/examples/aes_gcm.pdf).
+  Проверяются 1000 вызовов шифрования с генерацией nonce и переход через
+  границу 32-битного счётчика.
+- `test_aead.py` проверяет GCM и Encrypt-then-MAC при неверном ключе или
+  AAD, изменённых nonce, шифротексте и теге, усечённом файле. Тесты
+  дополнительно проверяют, что при ошибке функция расшифрования
+  вообще не вызывается.
+- `test_aead_cli.py` проверяет установленный интерфейс командной строки,
+  файлы с AAD и без него, внешний nonce и отсутствие записи при ошибке.
+
+Для проверки совместимости с OpenSSL используется `AESGCM` пакета
+`cryptography`. Сверяются шифротекст и тег, затем расшифрование
+проверяется в обе стороны. Команда
+[`openssl enc`](https://docs.openssl.org/3.5/man1/openssl-enc/#supported-ciphers)
+не поддерживает GCM. При необходимости установите тестовую зависимость.
+
+```bash
+python -m pip install cryptography
+python -m pytest -v tests/test_gcm.py -k openssl
+```
+
+Проверка потоковой обработки AAD на Linux
+
+```bash
+RUN_LARGE_AAD_TEST=1 python -m pytest -v tests/test_gcm.py -k memory_headroom
+```
+
+Дочернему процессу доступно около 2 МиБ дополнительного виртуального
+адресного пространства. Он шифрует и расшифровывает через CLI с AAD-файлом
+размером чуть больше 4 МиБ. Тег проверяется также независимой реализацией.
