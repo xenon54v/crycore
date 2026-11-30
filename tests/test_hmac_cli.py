@@ -1,370 +1,118 @@
+import hmac
+import subprocess
 import sys
 
 import pytest
 
-from cryptocore.cli import main
+
+KEY = "00112233445566778899aabbccddeeff"
+WRONG_KEY = "01112233445566778899aabbccddeeff"
+DATA = b"original\x00\xff"
 
 
-RFC_KEY = "0b" * 20
-RFC_EXPECTED = (
-    "b0344c61d8db38535ca8afceaf0bf12b"
-    "881dc200c9833da726e9376c2e32cff7"
+def run_dgst(*args, input_data=None):
+    return subprocess.run(
+        [sys.executable, "-m", "cryptocore.cli", "dgst", *map(str, args)],
+        input=input_data,
+        capture_output=True,
+        check=False,
+    )
+
+
+@pytest.fixture
+def signed_file(tmp_path):
+    source = tmp_path / "data file.bin"
+    source.write_bytes(DATA)
+    tag_file = tmp_path / "tag.txt"
+    result = run_dgst(
+        "--algorithm", "sha256", "--hmac", "--key", KEY,
+        "--input", source, "--output", tag_file,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == b""
+    tag = hmac.digest(bytes.fromhex(KEY), DATA, "sha256").hex()
+    assert tag_file.read_text(encoding="utf-8") == f"{tag}  {source}\n"
+    return source, tag_file
+
+
+def test_verify_generated_hmac(signed_file):
+    source, tag_file = signed_file
+    result = run_dgst("--hmac", "--key", KEY, "--input", source, "--verify", tag_file)
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == b"[OK] HMAC verification successful"
+
+
+@pytest.mark.parametrize("tamper", ["file", "key"])
+def test_verify_rejects_tampering(signed_file, tmp_path, tamper):
+    source, tag_file = signed_file
+    key = KEY
+    if tamper == "file":
+        source.write_bytes(b"O" + DATA[1:])
+    else:
+        key = WRONG_KEY
+    output = tmp_path / "result.txt"
+    output.write_bytes(b"keep this")
+    result = run_dgst(
+        "--hmac", "--key", key, "--input", source, "--verify", tag_file, "--output", output,
+    )
+
+    assert result.returncode == 1
+    assert b"[ERROR] HMAC verification failed" in result.stderr
+    assert output.read_bytes() == b"keep this"
+
+
+def test_verify_ignores_whitespace_and_filename(signed_file, tmp_path):
+    source, tag_file = signed_file
+    original = tag_file.read_text(encoding="utf-8")
+    tag_file.write_text(
+        "\n\t" + original.split()[0].upper() + "\t ignored name.bin\n",
+        encoding="utf-8-sig",
+    )
+    output = tmp_path / "verified.txt"
+    result = run_dgst(
+        "--hmac", "--key", KEY, "--input", source, "--verify", tag_file, "--output", output,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert output.read_text(encoding="utf-8") == original
+    assert b"[OK]" in result.stdout
+
+
+@pytest.mark.parametrize("invalid", [b"", b"aa  file.txt", b"g" * 64, b"\xff"])
+def test_verify_rejects_invalid_tag_file(signed_file, invalid):
+    source, tag_file = signed_file
+    tag_file.write_bytes(invalid)
+    result = run_dgst("--hmac", "--key", KEY, "--input", source, "--verify", tag_file)
+
+    assert result.returncode == 1
+    assert b"Error:" in result.stderr
+
+
+def test_hmac_stdin():
+    result = run_dgst("--hmac", "--key", KEY, "--input", "-", input_data=DATA)
+    expected = hmac.digest(bytes.fromhex(KEY), DATA, "sha256").hex()
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.decode().splitlines() == [f"{expected}  -"]
+
+
+@pytest.mark.parametrize(
+    ("options", "error"),
+    [
+        (["--hmac"], b"--key is required"),
+        (["--hmac", "--key", ""], b"hexadecimal"),
+        (["--hmac", "--key", "a"], b"hexadecimal"),
+        (["--hmac", "--key", "zz"], b"hexadecimal"),
+        (["--hmac", "--key", "aa bb"], b"hexadecimal"),
+        (["--hmac", "--key", KEY, "--algorithm", "sha3-256"], b"requires --algorithm sha256"),
+        (["--algorithm", "sha256", "--key", KEY], b"require --hmac"),
+        (["--algorithm", "sha256", "--verify", "tag.txt"], b"require --hmac"),
+        ([], b"--algorithm is required"),
+    ],
 )
-
-
-def test_hmac_cli_stdout(tmp_path, monkeypatch, capsys):
-    input_file = tmp_path / "message.txt"
-    input_file.write_bytes(b"Hi There")
-
-    args = [
-        "cryptocore",
-        "dgst",
-        "--algorithm", "sha256",
-        "--hmac",
-        "--key", RFC_KEY,
-        "--input", str(input_file),
-    ]
-
-    monkeypatch.setattr(sys, "argv", args)
-
-    main()
-
-    captured = capsys.readouterr()
-
-    assert RFC_EXPECTED in captured.out
-    assert str(input_file) in captured.out
-
-
-def test_hmac_cli_output_file(tmp_path, monkeypatch, capsys):
-    input_file = tmp_path / "message.txt"
-    output_file = tmp_path / "message.hmac"
-
-    input_file.write_bytes(b"Hi There")
-
-    args = [
-        "cryptocore",
-        "dgst",
-        "--algorithm", "sha256",
-        "--hmac",
-        "--key", RFC_KEY,
-        "--input", str(input_file),
-        "--output", str(output_file),
-    ]
-
-    monkeypatch.setattr(sys, "argv", args)
-
-    main()
-
-    captured = capsys.readouterr()
-
-    assert captured.out == ""
-
-    content = output_file.read_text(
-        encoding="utf-8"
-    )
-
-    assert content.startswith(RFC_EXPECTED)
-    assert str(input_file) in content
-
-
-def test_hmac_cli_requires_key(tmp_path, monkeypatch):
-    input_file = tmp_path / "message.txt"
-    input_file.write_bytes(b"Hi There")
-
-    args = [
-        "cryptocore",
-        "dgst",
-        "--algorithm", "sha256",
-        "--hmac",
-        "--input", str(input_file),
-    ]
-
-    monkeypatch.setattr(sys, "argv", args)
-
-    with pytest.raises(SystemExit) as error:
-        main()
-
-    assert error.value.code == 2
-
-
-def test_hmac_cli_invalid_hex_key(tmp_path, monkeypatch, capsys):
-    input_file = tmp_path / "message.txt"
-    input_file.write_bytes(b"Hi There")
-
-    args = [
-        "cryptocore",
-        "dgst",
-        "--algorithm", "sha256",
-        "--hmac",
-        "--key", "not-hex",
-        "--input", str(input_file),
-    ]
-
-    monkeypatch.setattr(sys, "argv", args)
-
-    with pytest.raises(SystemExit) as error:
-        main()
-
-    captured = capsys.readouterr()
-
-    assert error.value.code == 1
-    assert "HMAC key must be a valid hexadecimal string" in captured.err
-
-
-def test_hmac_cli_rejects_sha3(tmp_path, monkeypatch, capsys):
-    input_file = tmp_path / "message.txt"
-    input_file.write_bytes(b"Hi There")
-
-    args = [
-        "cryptocore",
-        "dgst",
-        "--algorithm", "sha3-256",
-        "--hmac",
-        "--key", RFC_KEY,
-        "--input", str(input_file),
-    ]
-
-    monkeypatch.setattr(sys, "argv", args)
-
-    with pytest.raises(SystemExit) as error:
-        main()
-
-    captured = capsys.readouterr()
-
-    assert error.value.code == 1
-    assert "HMAC currently supports only sha256" in captured.err
-
-def test_hmac_verify_success(tmp_path, monkeypatch, capsys):
-    input_file = tmp_path / "message.txt"
-    hmac_file = tmp_path / "message.hmac"
-
-    input_file.write_bytes(b"Hi There")
-
-    hmac_file.write_text(
-        f"{RFC_EXPECTED}  {input_file}\n",
-        encoding="utf-8"
-    )
-
-    args = [
-        "cryptocore",
-        "dgst",
-        "--algorithm", "sha256",
-        "--hmac",
-        "--key", RFC_KEY,
-        "--input", str(input_file),
-        "--verify", str(hmac_file),
-    ]
-
-    monkeypatch.setattr(sys, "argv", args)
-
-    main()
-
-    captured = capsys.readouterr()
-
-    assert (
-        "[OK] HMAC verification successful"
-        in captured.out
-    )
-
-
-def test_hmac_verify_failure(tmp_path, monkeypatch, capsys):
-    input_file = tmp_path / "message.txt"
-    hmac_file = tmp_path / "message.hmac"
-
-    input_file.write_bytes(b"modified data")
-
-    hmac_file.write_text(
-        f"{RFC_EXPECTED}  message.txt\n",
-        encoding="utf-8"
-    )
-
-    args = [
-        "cryptocore",
-        "dgst",
-        "--algorithm", "sha256",
-        "--hmac",
-        "--key", RFC_KEY,
-        "--input", str(input_file),
-        "--verify", str(hmac_file),
-    ]
-
-    monkeypatch.setattr(sys, "argv", args)
-
-    with pytest.raises(SystemExit) as error:
-        main()
-
-    captured = capsys.readouterr()
-
-    assert error.value.code == 1
-
-    assert (
-        "[ERROR] HMAC verification failed"
-        in captured.err
-    )
-
-
-def test_hmac_verify_ignores_filename(
-    tmp_path,
-    monkeypatch,
-    capsys
-):
-    input_file = tmp_path / "message.txt"
-    hmac_file = tmp_path / "message.hmac"
-
-    input_file.write_bytes(b"Hi There")
-
-    hmac_file.write_text(
-        f"   {RFC_EXPECTED}    totally-different-name.txt   \n",
-        encoding="utf-8"
-    )
-
-    args = [
-        "cryptocore",
-        "dgst",
-        "--algorithm", "sha256",
-        "--hmac",
-        "--key", RFC_KEY,
-        "--input", str(input_file),
-        "--verify", str(hmac_file),
-    ]
-
-    monkeypatch.setattr(sys, "argv", args)
-
-    main()
-
-    captured = capsys.readouterr()
-
-    assert (
-        "[OK] HMAC verification successful"
-        in captured.out
-    )
-
-def test_hmac_detects_modified_file(
-    tmp_path,
-    monkeypatch,
-    capsys
-):
-    input_file = tmp_path / "message.txt"
-    hmac_file = tmp_path / "message.hmac"
-
-    original_data = b"original content"
-    modified_data = b"original contenU"
-
-    input_file.write_bytes(original_data)
-
-    generate_args = [
-        "cryptocore",
-        "dgst",
-        "--algorithm", "sha256",
-        "--hmac",
-        "--key", RFC_KEY,
-        "--input", str(input_file),
-        "--output", str(hmac_file),
-    ]
-
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        generate_args
-    )
-
-    main()
-
-    capsys.readouterr()
-
-    input_file.write_bytes(modified_data)
-
-    verify_args = [
-        "cryptocore",
-        "dgst",
-        "--algorithm", "sha256",
-        "--hmac",
-        "--key", RFC_KEY,
-        "--input", str(input_file),
-        "--verify", str(hmac_file),
-    ]
-
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        verify_args
-    )
-
-    with pytest.raises(SystemExit) as error:
-        main()
-
-    captured = capsys.readouterr()
-
-    assert error.value.code == 1
-    assert (
-        "[ERROR] HMAC verification failed"
-        in captured.err
-    )
-
-
-def test_hmac_detects_wrong_key(
-    tmp_path,
-    monkeypatch,
-    capsys
-):
-    input_file = tmp_path / "message.txt"
-    hmac_file = tmp_path / "message.hmac"
-
-    input_file.write_bytes(
-        b"authenticated content"
-    )
-
-    correct_key = (
-        "00112233445566778899aabbccddeeff"
-    )
-
-    wrong_key = (
-        "ffeeddccbbaa99887766554433221100"
-    )
-
-    generate_args = [
-        "cryptocore",
-        "dgst",
-        "--algorithm", "sha256",
-        "--hmac",
-        "--key", correct_key,
-        "--input", str(input_file),
-        "--output", str(hmac_file),
-    ]
-
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        generate_args
-    )
-
-    main()
-
-    capsys.readouterr()
-
-    verify_args = [
-        "cryptocore",
-        "dgst",
-        "--algorithm", "sha256",
-        "--hmac",
-        "--key", wrong_key,
-        "--input", str(input_file),
-        "--verify", str(hmac_file),
-    ]
-
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        verify_args
-    )
-
-    with pytest.raises(SystemExit) as error:
-        main()
-
-    captured = capsys.readouterr()
-
-    assert error.value.code == 1
-    assert (
-        "[ERROR] HMAC verification failed"
-        in captured.err
-    )
+def test_invalid_cli_options(options, error):
+    result = run_dgst("--input", "-", *options)
+
+    assert result.returncode == 2
+    assert error in result.stderr

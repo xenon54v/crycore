@@ -5,6 +5,7 @@ class HMACSHA256:
     BLOCK_SIZE = 64
     IPAD = 0x36
     OPAD = 0x5C
+    DIGEST_SIZE = 32
 
     def __init__(self, key: bytes) -> None:
         if not isinstance(key, (bytes, bytearray)):
@@ -94,3 +95,6 @@ class HMACSHA256:
         hmac.update(message)
 
         return hmac.hexdigest()
+
+# Compatibility with the updated HMAC interface
+HMAC = HMACSHA256

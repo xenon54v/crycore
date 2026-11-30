@@ -3,12 +3,18 @@ from typing import BinaryIO
 
 from cryptocore.hash.sha256 import SHA256
 from cryptocore.hash.sha3_256 import SHA3_256
+from cryptocore.mac.hmac import HMAC
 
 
 CHUNK_SIZE = 8192
 
 
-def create_hasher(algorithm: str):
+def create_hasher(algorithm: str, *, key: bytes | None = None):
+    if key is not None:
+        if algorithm != "sha256":
+            raise ValueError("HMAC requires SHA-256")
+        return HMAC(key)
+
     if algorithm == "sha256":
         return SHA256()
 
@@ -22,9 +28,11 @@ def create_hasher(algorithm: str):
 
 def hash_stream(
     stream: BinaryIO,
-    algorithm: str
+    algorithm: str,
+    *,
+    key: bytes | None = None
 ) -> str:
-    hasher = create_hasher(algorithm)
+    hasher = create_hasher(algorithm, key=key)
 
     while True:
         chunk = stream.read(CHUNK_SIZE)
@@ -39,7 +47,9 @@ def hash_stream(
 
 def hash_file(
     file_path: str,
-    algorithm: str
+    algorithm: str,
+    *,
+    key: bytes | None = None
 ) -> str:
     path = Path(file_path)
 
@@ -57,7 +67,8 @@ def hash_file(
         with path.open("rb") as file:
             return hash_stream(
                 file,
-                algorithm
+                algorithm,
+                key=key
             )
 
     except OSError as error:

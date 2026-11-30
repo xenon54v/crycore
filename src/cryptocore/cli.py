@@ -1,4 +1,6 @@
 import argparse
+import re
+import secrets
 import sys
 
 from cryptocore.file_io import read_file, write_file
@@ -11,8 +13,7 @@ from cryptocore.modes import ofb
 from cryptocore.modes import ctr
 from cryptocore.csprng import generate_random_bytes
 from cryptocore.hash.file_hash import hash_file, hash_stream
-
-from cryptocore.mac.file_mac import hmac_file, hmac_stream
+from cryptocore.mac.hmac import HMAC
 
 IV_SIZE = 16
 
@@ -186,17 +187,37 @@ def is_weak_key(key: bytes) -> bool:
 
     return False
 
+def read_expected_hmac(file_path: str) -> bytes:
+    try:
+        with open(file_path, encoding="utf-8-sig") as file:
+            for line in file:
+                fields = line.split(maxsplit=1)
+                if fields:
+                    tag = fields[0]
+                    if (
+                        len(tag) == HMAC.DIGEST_SIZE * 2
+                        and re.fullmatch(r"[0-9a-fA-F]+", tag)
+                    ):
+                        return bytes.fromhex(tag)
+                    break
+    except UnicodeError as error:
+        raise ValueError(f"Invalid text in HMAC file: {file_path}") from error
+    except OSError as error:
+        raise OSError(f"Could not read HMAC file: {file_path}") from error
+
+    raise ValueError(f"Expected a 64-digit hexadecimal HMAC in: {file_path}")
+
+
 def handle_dgst(args: list[str]) -> None:
     parser = argparse.ArgumentParser(
         prog="cryptocore dgst",
-        description="Compute file message digest"
+        description="Compute a file digest or compute and verify an HMAC"
     )
 
     parser.add_argument(
         "--algorithm",
-        required=True,
         choices=["sha256", "sha3-256"],
-        help="Hash algorithm"
+        help="Hash algorithm (defaults to sha256 in HMAC mode)"
     )
 
     parser.add_argument(
@@ -212,103 +233,53 @@ def handle_dgst(args: list[str]) -> None:
         help="Write digest result to a file"
     )
 
-    parser.add_argument(
-        "--hmac",
-        action="store_true",
-        help="Compute HMAC instead of regular hash"
-    )
-
-    parser.add_argument(
-        "--key",
-        help="HMAC key as a hexadecimal string"
-    )
-
-    parser.add_argument(
-        "--verify",
-        help="Verify HMAC using value from file"
-    )
+    parser.add_argument("--hmac", action="store_true", help="Compute an HMAC-SHA-256 tag")
+    parser.add_argument("--key", help="HMAC key as a hexadecimal string")
+    parser.add_argument("--verify", metavar="FILE", help="Verify against an HMAC stored in FILE")
 
     parsed = parser.parse_args(args)
-    if parsed.hmac and parsed.key is None:
-        parser.error("--key is required when --hmac is used")
-
     key = None
+    expected_tag = None
 
     if parsed.hmac:
-        try:
-            key = bytes.fromhex(parsed.key)
-        except ValueError as error:
-            raise ValueError(
-                "HMAC key must be a valid hexadecimal string"
-            ) from error
+        if parsed.algorithm not in (None, "sha256"):
+            parser.error("--hmac requires --algorithm sha256")
+        parsed.algorithm = "sha256"
 
-    if parsed.hmac:
-        if parsed.algorithm != "sha256":
-            raise ValueError(
-                "HMAC currently supports only sha256"
-            )
+        if parsed.key is None:
+            parser.error("--key is required with --hmac")
+        if len(parsed.key) % 2 or not re.fullmatch(r"[0-9a-fA-F]+", parsed.key):
+            parser.error("--key must contain an even number of hexadecimal digits")
+        key = bytes.fromhex(parsed.key)
 
-        if parsed.input_file == "-":
-            digest = hmac_stream(
-                sys.stdin.buffer,
-                key
-            )
-        else:
-            digest = hmac_file(
-                parsed.input_file,
-                key
-            )
+        if parsed.verify is not None:
+            expected_tag = read_expected_hmac(parsed.verify)
     else:
-        if parsed.input_file == "-":
-            digest = hash_stream(
-                sys.stdin.buffer,
-                parsed.algorithm
-            )
-        else:
-            digest = hash_file(
-                parsed.input_file,
-                parsed.algorithm
-            )
+        if parsed.key is not None or parsed.verify is not None:
+            parser.error("--key and --verify require --hmac")
+        if parsed.algorithm is None:
+            parser.error("--algorithm is required for a plain digest")
+
+    if parsed.input_file == "-":
+        digest = hash_stream(
+            sys.stdin.buffer,
+            parsed.algorithm,
+            key=key
+        )
+    else:
+        digest = hash_file(
+            parsed.input_file,
+            parsed.algorithm,
+            key=key
+        )
+
+    if expected_tag is not None and not secrets.compare_digest(
+        bytes.fromhex(digest), expected_tag
+    ):
+        print("[ERROR] HMAC verification failed", file=sys.stderr)
+        sys.exit(1)
 
     result = f"{digest}  {parsed.input_file}"
-
-    if parsed.verify:
-        if not parsed.hmac:
-            raise ValueError(
-                "--verify can only be used with --hmac"
-            )
-
-        try:
-            with open(
-                    parsed.verify,
-                    "r",
-                    encoding="utf-8"
-            ) as file:
-                expected_content = file.read().strip()
-
-        except OSError as error:
-            raise OSError(
-                f"Could not read HMAC file: {parsed.verify}"
-            ) from error
-
-        if not expected_content:
-            raise ValueError(
-                "HMAC verification file is empty"
-            )
-
-        expected_hmac = expected_content.split()[0].lower()
-
-        if digest.lower() == expected_hmac:
-            print(
-                "[OK] HMAC verification successful"
-            )
-            return
-
-        print(
-            "[ERROR] HMAC verification failed",
-            file=sys.stderr
-        )
-        sys.exit(1)
 
     if parsed.output_file:
         try:
@@ -322,8 +293,11 @@ def handle_dgst(args: list[str]) -> None:
             raise OSError(
                 f"Could not write output file: {parsed.output_file}"
             ) from error
-    else:
+    elif expected_tag is None:
         print(result)
+
+    if expected_tag is not None:
+        print("[OK] HMAC verification successful")
 
 def main() -> None:
     if len(sys.argv) > 1 and sys.argv[1] == "dgst":
