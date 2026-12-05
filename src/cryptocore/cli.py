@@ -18,6 +18,7 @@ from cryptocore.modes import gcm
 from cryptocore.csprng import generate_random_bytes
 from cryptocore.hash.file_hash import CHUNK_SIZE, hash_file, hash_stream
 from cryptocore.mac.hmac import HMAC
+from cryptocore.kdf.cli import handle_derive
 
 IV_SIZE = 16
 AEAD_MODES = {"gcm": gcm, "etm": etm}
@@ -25,7 +26,8 @@ AEAD_MODES = {"gcm": gcm, "etm": etm}
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="cryptocore",
-        description="CryptoCore cryptographic command-line tool"
+        description="CryptoCore cryptographic command-line tool",
+        epilog="Subcommands: cryptocore dgst --help, cryptocore derive --help"
     )
 
     parser.add_argument(
@@ -337,20 +339,14 @@ def process_aead(args: argparse.Namespace, data: bytes, key: bytes) -> bytes:
 
 
 def main() -> None:
-    if len(sys.argv) > 1 and sys.argv[1] == "dgst":
+    subcommands = {"dgst": handle_dgst, "derive": handle_derive}
+    if len(sys.argv) > 1 and sys.argv[1] in subcommands:
+        command = sys.argv[1]
         try:
-            handle_dgst(sys.argv[2:])
-        except (
-            ValueError,
-            FileNotFoundError,
-            OSError
-        ) as error:
-            print(
-                f"Error: {error}",
-                file=sys.stderr
-            )
+            subcommands[command](sys.argv[2:])
+        except (ValueError, OSError, RuntimeError) as error:
+            print(f"Error: {error}", file=sys.stderr)
             sys.exit(1)
-
         return
 
     parser = build_parser()

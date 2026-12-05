@@ -1,3 +1,6 @@
+from collections.abc import Callable
+from hashlib import sha256
+
 from cryptocore.hash.sha256 import SHA256
 
 
@@ -50,6 +53,21 @@ class HMACSHA256:
             byte ^ value
             for byte in data
         )
+
+    def prepare_digest(self) -> Callable[[bytes], bytes]:
+        """Prepare a binary HMAC for repeated independent messages."""
+        # Reuse the Sprint 5 key pads. Native SHA-256 keeps long KDF runs practical.
+        inner_prefix = sha256(self._inner_key)
+        outer_prefix = sha256(self._outer_key)
+
+        def digest_message(message: bytes) -> bytes:
+            inner = inner_prefix.copy()
+            inner.update(message)
+            outer = outer_prefix.copy()
+            outer.update(inner.digest())
+            return outer.digest()
+
+        return digest_message
 
     def update(self, data: bytes) -> None:
         if not isinstance(data, (bytes, bytearray)):

@@ -441,3 +441,46 @@ RUN_LARGE_AAD_TEST=1 python -m pytest -v tests/test_gcm.py -k memory_headroom
 Дочернему процессу доступно около 2 МиБ дополнительного виртуального
 адресного пространства. Он шифрует и расшифровывает через CLI с AAD-файлом
 размером чуть больше 4 МиБ. Тег проверяется также независимой реализацией.
+
+## Sprint 7 — KDF
+
+```powershell
+python -m pip install -e ".[dev]"
+python -m pytest -q tests/test_kdf.py tests/test_kdf_cli.py
+python -m pytest -q -rs
+python scripts/benchmark_pbkdf2.py
+```
+
+Тесты проверяют векторы PBKDF2-HMAC-SHA256 из
+[RFC 7914, §11](https://www.rfc-editor.org/rfc/rfc7914#section-11),
+длины ключа от 1 до 100 байт, ввод Unicode и двоичных данных,
+повторяемость при 1 млн итераций, разделение ключей по контексту,
+1000 автоматически сгенерированных солей и двоичный формат файла.
+[RFC 6070](https://www.rfc-editor.org/rfc/rfc6070) задаёт векторы
+PBKDF2-HMAC-SHA1. Его ожидаемые ключи относятся к другой хеш-функции.
+
+Для ручной сверки используйте одинаковые байты соли и явно укажите SHA-256
+в OpenSSL. Сравните первый элемент вывода CryptoCore с результатом OpenSSL,
+приведя регистр к единому виду и убрав двоеточия.
+
+```powershell
+cryptocore derive --password test --salt 1234567890abcdef --iterations 1000 --length 32
+openssl kdf -keylen 32 -kdfopt digest:SHA256 -kdfopt pass:test -kdfopt hexsalt:1234567890abcdef -kdfopt iter:1000 PBKDF2
+```
+
+Ожидаемый ключ
+
+```text
+4cd8b5c46aee47f0d4a6a0dd7c205b1d30b54d2503c13fe7422e95ea312b7425
+```
+
+### Замер производительности PBKDF2
+
+Linux, Python 3.12.16, AMD EPYC 9V74. Для каждой настройки приведена
+медиана трёх вызовов функции на 32 байта со стартом измерения перед вызовом.
+
+| Итерации | Медиана, с |
+|---:|---:|
+| 10 000 | 0,008418 |
+| 100 000 | 0,077358 |
+| 1 000 000 | 0,756757 |
