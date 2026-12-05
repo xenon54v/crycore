@@ -1,3 +1,5 @@
+"""Console entry point for file encryption, digests and key derivation."""
+
 import argparse
 import re
 import secrets
@@ -24,6 +26,7 @@ IV_SIZE = 16
 AEAD_MODES = {"gcm": gcm, "etm": etm}
 
 def build_parser() -> argparse.ArgumentParser:
+    """Build the parser for the main file-encryption command."""
     parser = argparse.ArgumentParser(
         prog="cryptocore",
         description="CryptoCore cryptographic command-line tool",
@@ -87,6 +90,7 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 def parse_key(key_hex: str) -> bytes:
+    """Decode a 16-byte AES key supplied as hexadecimal."""
     try:
         key = bytes.fromhex(key_hex)
     except ValueError as error:
@@ -103,6 +107,7 @@ def encrypt_data(
     key: bytes,
     iv_hex: str | None
 ) -> bytes:
+    """Encrypt using a classic mode and prepend its IV when required."""
     if iv_hex is not None:
         raise ValueError("--iv must not be provided during encryption")
 
@@ -132,6 +137,7 @@ def decrypt_data(
     key: bytes,
     iv_hex: str | None
 ) -> bytes:
+    """Decrypt a classic-mode payload using its embedded or explicit IV."""
     if mode == "ecb":
         if iv_hex is not None:
             raise ValueError("ECB mode does not use an IV")
@@ -162,6 +168,7 @@ def decrypt_data(
     raise ValueError(f"Unsupported mode: {mode}")
 
 def get_key(key_hex: str | None, encrypting: bool) -> bytes:
+    """Get a supplied AES key or generate and print one for encryption."""
     if key_hex is not None:
         key = parse_key(key_hex)
 
@@ -183,6 +190,7 @@ def get_key(key_hex: str | None, encrypting: bool) -> bytes:
     return key
 
 def is_weak_key(key: bytes) -> bool:
+    """Recognize a small set of obvious example and repeated-byte keys."""
     if key == bytes(16):
         return True
 
@@ -198,6 +206,7 @@ def is_weak_key(key: bytes) -> bool:
     return False
 
 def read_expected_hmac(file_path: str) -> bytes:
+    """Read the first tag from a UTF-8 HMAC verification file."""
     try:
         with open(file_path, encoding="utf-8-sig") as file:
             for line in file:
@@ -219,6 +228,7 @@ def read_expected_hmac(file_path: str) -> bytes:
 
 
 def handle_dgst(args: list[str]) -> None:
+    """Run the digest/HMAC command for the given argument tokens."""
     parser = argparse.ArgumentParser(
         prog="cryptocore dgst",
         description="Compute a file digest or compute and verify an HMAC"
@@ -310,6 +320,7 @@ def handle_dgst(args: list[str]) -> None:
         print("[OK] HMAC verification successful")
 
 def parse_aead_hex(value: str, option: str) -> bytes:
+    """Decode strict even-length hexadecimal text for an AEAD option."""
     if len(value) % 2 or not re.fullmatch(r"[0-9a-fA-F]*", value):
         raise ValueError(f"{option} must contain an even number of hexadecimal digits")
 
@@ -317,6 +328,7 @@ def parse_aead_hex(value: str, option: str) -> bytes:
 
 
 def process_aead(args: argparse.Namespace, data: bytes, key: bytes) -> bytes:
+    """Apply the selected authenticated mode and stream file-based AAD."""
     mode = AEAD_MODES[args.mode]
     nonce_hex = args.nonce if args.nonce is not None else args.iv
     nonce = None
@@ -339,6 +351,7 @@ def process_aead(args: argparse.Namespace, data: bytes, key: bytes) -> bytes:
 
 
 def main() -> None:
+    """Dispatch the command line and report failures with nonzero exit status."""
     subcommands = {"dgst": handle_dgst, "derive": handle_derive}
     if len(sys.argv) > 1 and sys.argv[1] in subcommands:
         command = sys.argv[1]
@@ -391,7 +404,7 @@ def main() -> None:
     except AuthenticationError as error:
         print(f"[ERROR] Authentication failed: {error}", file=sys.stderr)
         sys.exit(1)
-    except (ValueError, FileNotFoundError, OSError) as error:
+    except (ValueError, OSError, RuntimeError) as error:
         print(f"Error: {error}", file=sys.stderr)
         sys.exit(1)
 

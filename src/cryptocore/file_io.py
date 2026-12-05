@@ -1,7 +1,10 @@
+"""Binary file I/O with path-aware error messages."""
+
 from pathlib import Path
 
 
 def read_file(file_path: str) -> bytes:
+    """Return a regular file's full contents as bytes."""
     path = Path(file_path)
 
     if not path.exists():
@@ -17,6 +20,7 @@ def read_file(file_path: str) -> bytes:
 
 
 def write_file(file_path: str, data: bytes) -> None:
+    """Write bytes to path, replacing the contents of an existing file."""
     path = Path(file_path)
 
     try:

@@ -10,6 +10,7 @@ LARGE_SHA256_SIZE = 1024 * 1024 * 1024 + 1
 SHA3_STREAM_SIZE = 20 * 1024 * 1024
 
 
+@pytest.mark.slow
 @pytest.mark.skipif(
     os.environ.get("RUN_LARGE_HASH_TEST") != "1",
     reason="Large SHA-256 test is disabled by default"
@@ -42,6 +43,7 @@ def test_sha256_file_larger_than_1gb(tmp_path):
     assert our_hash == reference.hexdigest()
 
 
+@pytest.mark.slow
 def test_sha3_256_streaming_large_file(tmp_path):
     file_path = tmp_path / "sha3_stream.bin"
 

@@ -1,7 +1,10 @@
+"""Streaming SHA-256 compression and padding."""
+
 import struct
 
 
 class SHA256:
+    """Maintain incremental SHA-256 state; digest snapshots preserve it."""
     _INITIAL_HASH = [
         0x6A09E667,
         0xBB67AE85,
@@ -33,6 +36,7 @@ class SHA256:
     ]
 
     def __init__(self) -> None:
+        """Initialize the state for a new digest."""
         self._h = self._INITIAL_HASH.copy()
         self._buffer = bytearray()
         self._message_length = 0
@@ -132,6 +136,7 @@ class SHA256:
         self._h[7] = (self._h[7] + h) & 0xFFFFFFFF
 
     def update(self, data: bytes) -> None:
+        """Add bytes to the current digest without finalizing it."""
         if not isinstance(data, (bytes, bytearray)):
             raise TypeError("SHA256.update() requires bytes")
 
@@ -173,13 +178,16 @@ class SHA256:
         )
 
     def digest(self) -> bytes:
+        """Return a 32-byte snapshot without consuming the current state."""
         return self._finalize()
 
     def hexdigest(self) -> str:
+        """Return the current digest as 64 lowercase hexadecimal digits."""
         return self.digest().hex()
 
     @classmethod
     def hash(cls, data: bytes) -> str:
+        """Compute the lowercase hexadecimal digest in one call."""
         sha = cls()
         sha.update(data)
         return sha.hexdigest()

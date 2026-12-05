@@ -1,3 +1,5 @@
+"""Detached HMAC-SHA256 tags for files and binary streams."""
+
 from pathlib import Path
 from typing import BinaryIO
 
@@ -11,6 +13,7 @@ def hmac_stream(
     stream: BinaryIO,
     key: bytes
 ) -> str:
+    """Consume a binary stream in chunks and return an HMAC-SHA256 hex tag."""
     mac = HMACSHA256(key)
 
     while True:
@@ -28,6 +31,7 @@ def hmac_file(
     file_path: str,
     key: bytes
 ) -> str:
+    """Open a binary file and return its HMAC-SHA256 hex tag."""
     path = Path(file_path)
 
     if not path.exists():

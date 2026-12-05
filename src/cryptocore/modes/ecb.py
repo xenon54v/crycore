@@ -1,13 +1,17 @@
+"""ECB mode and PKCS#7 padding helpers."""
+
 from cryptocore.crypto.aes import BLOCK_SIZE, encrypt_block, decrypt_block
 
 
 def pad(data: bytes) -> bytes:
+    """Append PKCS#7 padding for a 16-byte block size."""
     padding_length = BLOCK_SIZE - (len(data) % BLOCK_SIZE)
     padding = bytes([padding_length]) * padding_length
     return data + padding
 
 
 def unpad(data: bytes) -> bytes:
+    """Validate and remove PKCS#7 padding."""
     if not data or len(data) % BLOCK_SIZE != 0:
         raise ValueError("Invalid padded data length")
 
@@ -25,6 +29,7 @@ def unpad(data: bytes) -> bytes:
 
 
 def encrypt(data: bytes, key: bytes) -> bytes:
+    """Encrypt and apply PKCS#7 padding."""
     padded_data = pad(data)
     result = bytearray()
 
@@ -36,6 +41,7 @@ def encrypt(data: bytes, key: bytes) -> bytes:
 
 
 def decrypt(data: bytes, key: bytes) -> bytes:
+    """Decrypt and validate PKCS#7 padding."""
     if not data or len(data) % BLOCK_SIZE != 0:
         raise ValueError("Encrypted data length must be a multiple of 16 bytes")
 

@@ -1,11 +1,16 @@
-from cryptocore.crypto.aes import BLOCK_SIZE, encrypt_block
+"""CFB mode with a 128-bit feedback segment."""
+
+from cryptocore.crypto.aes import BLOCK_SIZE, encrypt_block, validate_key
 from cryptocore.iv import validate_iv
 
 def xor_bytes(first: bytes, second: bytes) -> bytes:
+    """XOR matching bytes up to the length of the shorter operand."""
     return bytes(a ^ b for a, b in zip(first, second))
 
 def encrypt(data: bytes, key: bytes, iv: bytes) -> bytes:
+    """Encrypt with CFB128 and the supplied IV."""
     validate_iv(iv)
+    validate_key(key)
 
     result = bytearray()
     previous_block = iv
@@ -24,7 +29,9 @@ def encrypt(data: bytes, key: bytes, iv: bytes) -> bytes:
     return bytes(result)
 
 def decrypt(data: bytes, key: bytes, iv: bytes) -> bytes:
+    """Decrypt with CFB128 and the original IV."""
     validate_iv(iv)
+    validate_key(key)
 
     result = bytearray()
     previous_block = iv

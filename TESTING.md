@@ -1,5 +1,32 @@
 # CryptoCore Testing
 
+## Sprint 8 — итоговая проверка
+
+Запускайте команды из корня проекта в виртуальном окружении.
+
+```text
+python -m pip install -c requirements.txt -e ".[dev]"
+python -m pytest -q -rs
+python -m coverage erase
+python -m coverage run -m pytest -q -rs
+python -m coverage combine
+python -m coverage report --fail-under=90
+python -m coverage json
+```
+
+Модульные тесты находятся в `tests/unit`, интеграционные — в
+`tests/integration`, эталонные векторы — в `tests/vectors`. Для
+проверки системных хешей используются доступные нативные команды.
+Для работы тестов OpenSSL в Windows достаточно добавить `openssl` в PATH.
+
+На Linux с Python 3.12.16 и OpenSSL 3.5.9 прошли 290 тестов.
+Четыре ресурсоёмких сценария пропущены по условиям запуска.
+В отдельном прогоне покрытия с `-m "not slow"` проверено
+98,96% строк и 97,74% ветвей. Данные CLI-подпроцессов включены.
+
+Инструкции для длинных файлов, стандарты, сравнительные тесты, замеры
+и демонстрация описаны в [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+
 ## Sprint 3 — CSPRNG testing
 
 В Sprint 3 был добавлен отдельный модуль CSPRNG для генерации криптографически стойких случайных данных.
@@ -274,7 +301,7 @@ openssl dgst -sha3-256
 Тесты:
 
 ```text
-tests/test_hash_interop.py
+tests/integration/test_hash_interop.py
 ```
 
 ## CLI testing
@@ -295,7 +322,7 @@ cryptocore dgst
 - stdin через `--input -`;
 - запрет параметров шифрования для `dgst`.
 
-Команда `dgst` не принимает:
+Команда `dgst` в режиме обычного хеширования не принимает:
 
 ```text
 --key
@@ -315,7 +342,7 @@ cryptocore dgst
 
 ```powershell
 $env:RUN_LARGE_HASH_TEST="1"
-pytest tests/test_hash_large_file.py -v
+pytest tests/integration/test_hash_large_file.py -v
 ```
 
 После выполнения:
@@ -346,7 +373,7 @@ SHA3-256
 Тест:
 
 ```text
-tests/test_hash_avalanche.py
+tests/unit/test_hash_avalanche.py
 ```
 
 ## Performance testing
@@ -380,7 +407,7 @@ scripts/benchmark_hashes.py
 ## Sprint 5 — HMAC-SHA-256
 
 ```bash
-python -m pytest -v tests/test_hmac.py tests/test_hmac_cli.py
+python -m pytest -v tests/unit/test_hmac.py tests/integration/test_hmac_cli.py
 ```
 
 - `test_hmac.py` проверяет векторы 1–4 из
@@ -395,7 +422,7 @@ python -m pytest -v tests/test_hmac.py tests/test_hmac_cli.py
 Для проверки при ограниченной памяти на Linux запустите
 
 ```bash
-RUN_LARGE_HMAC_TEST=1 python -m pytest -v tests/test_hmac.py -k process_memory
+RUN_LARGE_HMAC_TEST=1 python -m pytest -v tests/unit/test_hmac.py -k process_memory
 ```
 
 Тест записывает файл в 4 МиБ и передаёт его отдельному процессу, которому
@@ -407,7 +434,7 @@ RUN_LARGE_HMAC_TEST=1 python -m pytest -v tests/test_hmac.py -k process_memory
 ## Sprint 6 — AEAD
 
 ```bash
-python -m pytest -v tests/test_gcm.py tests/test_aead.py tests/test_aead_cli.py
+python -m pytest -v tests/integration/test_gcm.py tests/unit/test_aead.py tests/integration/test_aead_cli.py
 ```
 
 - `test_gcm.py` сверяет GCM-AES128 с примерами 1–5 из
@@ -428,14 +455,14 @@ python -m pytest -v tests/test_gcm.py tests/test_aead.py tests/test_aead_cli.py
 не поддерживает GCM. При необходимости установите тестовую зависимость.
 
 ```bash
-python -m pip install cryptography
-python -m pytest -v tests/test_gcm.py -k openssl
+python -m pip install -e ".[dev]"
+python -m pytest -v tests/integration/test_gcm.py -k openssl
 ```
 
 Проверка потоковой обработки AAD на Linux
 
 ```bash
-RUN_LARGE_AAD_TEST=1 python -m pytest -v tests/test_gcm.py -k memory_headroom
+RUN_LARGE_AAD_TEST=1 python -m pytest -v tests/integration/test_gcm.py -k memory_headroom
 ```
 
 Дочернему процессу доступно около 2 МиБ дополнительного виртуального
@@ -446,7 +473,7 @@ RUN_LARGE_AAD_TEST=1 python -m pytest -v tests/test_gcm.py -k memory_headroom
 
 ```powershell
 python -m pip install -e ".[dev]"
-python -m pytest -q tests/test_kdf.py tests/test_kdf_cli.py
+python -m pytest -q tests/unit/test_kdf.py tests/integration/test_kdf_cli.py
 python -m pytest -q -rs
 python scripts/benchmark_pbkdf2.py
 ```

@@ -1,11 +1,15 @@
+"""CBC mode with PKCS#7 padding."""
+
 from cryptocore.crypto.aes import BLOCK_SIZE, encrypt_block, decrypt_block
 from cryptocore.iv import validate_iv
 from cryptocore.modes.ecb import pad, unpad
 
 def xor_bytes(first: bytes, second: bytes) -> bytes:
+    """XOR matching bytes up to the length of the shorter operand."""
     return bytes(a ^ b for a, b in zip(first, second))
 
 def encrypt(data: bytes, key: bytes, iv: bytes) -> bytes:
+    """Encrypt with a 16-byte IV and PKCS#7 padding."""
     validate_iv(iv)
 
     padded_data = pad(data)
@@ -25,6 +29,7 @@ def encrypt(data: bytes, key: bytes, iv: bytes) -> bytes:
     return bytes(result)
 
 def decrypt(data: bytes, key: bytes, iv: bytes) -> bytes:
+    """Decrypt with the original IV and validate padding."""
     validate_iv(iv)
 
     if not data or len(data) % BLOCK_SIZE != 0:

@@ -1,4 +1,7 @@
+"""Streaming SHA3-256 sponge and Keccak permutation."""
+
 class SHA3_256:
+    """Maintain incremental SHA3-256 state; digest snapshots preserve it."""
     RATE = 136
     OUTPUT_SIZE = 32
     MASK_64 = 0xFFFFFFFFFFFFFFFF
@@ -39,6 +42,7 @@ class SHA3_256:
     ]
 
     def __init__(self) -> None:
+        """Initialize the state for a new digest."""
         self._state = [0] * 25
         self._buffer = bytearray()
 
@@ -117,6 +121,7 @@ class SHA3_256:
         self._keccak_f(self._state)
 
     def update(self, data: bytes) -> None:
+        """Add bytes to the current digest without finalizing it."""
         if not isinstance(data, (bytes, bytearray)):
             raise TypeError("SHA3_256.update() requires bytes")
 
@@ -167,13 +172,16 @@ class SHA3_256:
         return bytes(output[:self.OUTPUT_SIZE])
 
     def digest(self) -> bytes:
+        """Return a 32-byte snapshot without consuming the current state."""
         return self._finalize()
 
     def hexdigest(self) -> str:
+        """Return the current digest as 64 lowercase hexadecimal digits."""
         return self.digest().hex()
 
     @classmethod
     def hash(cls, data: bytes) -> str:
+        """Compute the lowercase hexadecimal digest in one call."""
         sha3 = cls()
         sha3.update(data)
         return sha3.hexdigest()

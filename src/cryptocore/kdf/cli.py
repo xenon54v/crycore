@@ -17,6 +17,7 @@ from cryptocore.kdf.pbkdf2 import (
 
 
 def handle_derive(args: list[str]) -> None:
+    """Parse derive options, calculate a key and emit the requested output."""
     parser = argparse.ArgumentParser(
         prog="cryptocore derive",
         description="Derive a key with PBKDF2-HMAC-SHA256",

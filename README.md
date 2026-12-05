@@ -1,3 +1,22 @@
+# CryptoCore 0.2.0
+
+Учебный криптографический проект. Итоговый Sprint 8 включает документацию,
+тесты, бенчмарки и демонстрацию.
+
+- [Руководство пользователя](docs/USERGUIDE.md)
+- [Справочник Python API](docs/API.md)
+- [Руководство разработчика](docs/DEVELOPMENT.md)
+- [Проверки безопасности](SECURITY.md)
+- [История спринтов](CHANGELOG.md)
+
+Установка и быстрый запуск из корня проекта в активном окружении Python
+
+```text
+python -m pip install -c requirements.txt -e ".[dev]"
+python -m pytest -q -rs
+python docs/examples/demo.py
+```
+
 ## Sprint 1 — AES-128 ECB
 
 В Sprint 1 была реализована базовая версия CryptoCore для шифрования и расшифрования файлов с использованием AES-128 в режиме ECB.
@@ -137,9 +156,9 @@ src/cryptocore/
 Автоматические тесты находятся в:
 
 ```text
-tests/test_cli.py
-tests/test_ecb.py
-tests/test_padding.py
+tests/integration/test_cli.py
+tests/unit/test_ecb.py
+tests/unit/test_padding.py
 ```
 
 Проверяется:
@@ -208,7 +227,7 @@ openssl enc -aes-128-ecb -K 000102030405060708090a0b0c0d0e0f -nosalt -in plainte
 Автоматическая проверка находится в:
 
 ```text
-tests/test_openssl_interop.py
+tests/integration/test_openssl_interop.py
 ```
 
 Она проверяет, что ciphertext, полученный CryptoCore в режиме ECB, совпадает с результатом OpenSSL при одинаковом ключе и исходных данных.
@@ -487,13 +506,13 @@ cryptocore --algorithm aes --mode ctr --decrypt --key 000102030405060708090a0b0c
 Для автоматической проверки совместимости используется файл:
 
 ```text
-tests/test_openssl_interop.py
+tests/integration/test_openssl_interop.py
 ```
 
 Запуск:
 
 ```powershell
-pytest tests/test_openssl_interop.py -v
+pytest tests/integration/test_openssl_interop.py -v
 ```
 
 Тесты проверяют оба направления для всех режимов CBC, CFB, OFB и CTR:
@@ -637,7 +656,7 @@ generate_random_bytes(16)
 Автоматические тесты находятся в:
 
 ```text
-tests/test_csprng.py
+tests/unit/test_csprng.py
 ```
 
 Проверяется:

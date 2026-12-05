@@ -138,3 +138,29 @@ def test_ecb_cryptocore_to_openssl(tmp_path):
 
     assert result.returncode == 0, result.stderr
     assert openssl_encrypted_file.read_bytes() == cryptocore_encrypted
+
+def test_etm_primitives_match_openssl():
+    from cryptocore.aead import etm
+
+    openssl = get_openssl()
+    aad = b"demo aad"
+    message = b"Encrypt-then-MAC interoperability"
+    sealed = etm.encrypt(message, KEY, aad)
+    iv, ciphertext, tag = sealed[:16], sealed[16:-32], sealed[-32:]
+
+    def hmac_openssl(key, data):
+        return subprocess.check_output(
+            [openssl, "dgst", "-sha256", "-mac", "HMAC",
+             "-macopt", f"hexkey:{key.hex()}", "-binary"],
+            input=data, timeout=10,
+        )
+
+    enc_key = hmac_openssl(KEY, b"CryptoCore EtM v1/AES-128-CTR")[:16]
+    mac_key = hmac_openssl(KEY, b"CryptoCore EtM v1/HMAC-SHA-256")
+    expected = subprocess.check_output(
+        [openssl, "enc", "-aes-128-ctr", "-K", enc_key.hex(), "-iv", iv.hex()],
+        input=message, timeout=10,
+    )
+    assert ciphertext == expected
+    assert tag == hmac_openssl(mac_key, iv + expected + aad + len(aad).to_bytes(8, "big"))
+    assert etm.decrypt(iv + expected + tag, KEY, aad) == message
